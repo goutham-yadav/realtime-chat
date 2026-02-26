@@ -1,0 +1,192 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8"/>
+    <title>Chat Admin Panel</title>
+    <style>
+        body { font-family: Arial, sans-serif; margin: 0; padding: 0; }
+        header { background: #111827; color: #fff; padding: 10px 16px; display: flex; justify-content: space-between; align-items: center; }
+        main { display: flex; padding: 12px; gap: 16px; }
+        section { flex: 1; border: 1px solid #e5e7eb; padding: 10px; border-radius: 4px; }
+        table { width: 100%; border-collapse: collapse; font-size: 12px; }
+        th, td { border: 1px solid #e5e7eb; padding: 4px 6px; }
+        th { background: #f3f4f6; }
+        #loginPanel input { margin-right: 4px; }
+    </style>
+</head>
+<body>
+<header>
+    <div>Chat Admin Panel</div>
+    <div id="adminUser"></div>
+</header>
+<main>
+    <section id="loginPanel">
+        <h3>Admin Login</h3>
+        <input id="adminUsername" placeholder="username" value="admin"/>
+        <input id="adminPassword" type="password" placeholder="password" value="admin123"/>
+        <button id="btnAdminLogin">Login</button>
+        <div id="adminStatus"></div>
+    </section>
+    <section>
+        <h3>Messages (Room 1)</h3>
+        <button id="refreshMessages">Refresh</button>
+        <table>
+            <thead>
+            <tr>
+                <th>ID</th>
+                <th>Sender</th>
+                <th>Status</th>
+                <th>Content</th>
+                <th>Actions</th>
+            </tr>
+            </thead>
+            <tbody id="messagesTableBody"></tbody>
+        </table>
+    </section>
+    <section>
+        <h3>Profanity Words</h3>
+        <button id="refreshProfanity">Refresh</button>
+        <table>
+            <thead>
+            <tr>
+                <th>ID</th>
+                <th>Term</th>
+                <th>Severity</th>
+                <th>Type</th>
+                <th>Active</th>
+            </tr>
+            </thead>
+            <tbody id="profanityTableBody"></tbody>
+        </table>
+        <h4>Add Word</h4>
+        <input id="newTerm" placeholder="term"/>
+        <input id="newSeverity" type="number" value="1" min="1" max="5"/>
+        <select id="newMatchType">
+            <option value="EXACT">EXACT</option>
+            <option value="PARTIAL">PARTIAL</option>
+        </select>
+        <button id="addProfanity">Add</button>
+    </section>
+</main>
+
+<script>
+    let adminToken = null;
+
+    function setAdminStatus(text, isError) {
+        const el = document.getElementById('adminStatus');
+        el.textContent = text;
+        el.style.color = isError ? 'red' : 'green';
+    }
+
+    async function adminLogin() {
+        const username = document.getElementById('adminUsername').value;
+        const password = document.getElementById('adminPassword').value;
+        const res = await fetch('/auth/login', {
+            method: 'POST',
+            headers: {'Content-Type': 'application/json'},
+            body: JSON.stringify({username, password})
+        });
+        const data = await res.json();
+        if (!res.ok) {
+            setAdminStatus(data.error || 'Login failed', true);
+            return;
+        }
+        adminToken = data.token;
+        document.getElementById('adminUser').textContent = 'Admin: ' + data.username;
+        setAdminStatus('Logged in as admin', false);
+        await Promise.all([loadMessages(), loadProfanity()]);
+    }
+
+    async function loadMessages() {
+        if (!adminToken) return;
+        const res = await fetch('/api/admin/messages?roomId=1&page=0&size=100', {
+            headers: { 'Authorization': 'Bearer ' + adminToken }
+        });
+        const page = await res.json();
+        const rows = page.content || [];
+        const tbody = document.getElementById('messagesTableBody');
+        tbody.innerHTML = '';
+        rows.forEach(msg => {
+            const tr = document.createElement('tr');
+            tr.innerHTML = `
+                <td>${msg.id}</td>
+                <td>${msg.sender ? msg.sender.username : msg.senderId}</td>
+                <td>${msg.status} / ${msg.moderationStatus}</td>
+                <td>${msg.sanitizedContent}</td>
+                <td><button data-id="${msg.id}" class="btnDelete">Delete</button></td>
+            `;
+            tbody.appendChild(tr);
+        });
+    }
+
+    async function deleteMessage(id) {
+        if (!adminToken) return;
+        await fetch('/api/admin/messages/' + id + '/delete', {
+            method: 'PATCH',
+            headers: {
+                'Authorization': 'Bearer ' + adminToken,
+                'Content-Type': 'application/json'
+            },
+            body: JSON.stringify({reason: 'Deleted from admin panel'})
+        });
+        await loadMessages();
+    }
+
+    async function loadProfanity() {
+        if (!adminToken) return;
+        const res = await fetch('/api/admin/moderation/profanity-words', {
+            headers: { 'Authorization': 'Bearer ' + adminToken }
+        });
+        const rows = await res.json();
+        const tbody = document.getElementById('profanityTableBody');
+        tbody.innerHTML = '';
+        rows.forEach(w => {
+            const tr = document.createElement('tr');
+            tr.innerHTML = `
+                <td>${w.id}</td>
+                <td>${w.term}</td>
+                <td>${w.severity}</td>
+                <td>${w.matchType}</td>
+                <td>${w.active}</td>
+            `;
+            tbody.appendChild(tr);
+        });
+    }
+
+    async function addProfanity() {
+        if (!adminToken) return;
+        const term = document.getElementById('newTerm').value;
+        const severity = parseInt(document.getElementById('newSeverity').value, 10);
+        const matchType = document.getElementById('newMatchType').value;
+        if (!term) return;
+        await fetch('/api/admin/moderation/profanity-words', {
+            method: 'POST',
+            headers: {
+                'Authorization': 'Bearer ' + adminToken,
+                'Content-Type': 'application/json'
+            },
+            body: JSON.stringify({
+                term: term,
+                severity: severity,
+                matchType: matchType,
+                active: true
+            })
+        });
+        document.getElementById('newTerm').value = '';
+        await loadProfanity();
+    }
+
+    document.getElementById('btnAdminLogin').addEventListener('click', adminLogin);
+    document.getElementById('refreshMessages').addEventListener('click', loadMessages);
+    document.getElementById('refreshProfanity').addEventListener('click', loadProfanity);
+    document.getElementById('addProfanity').addEventListener('click', addProfanity);
+    document.getElementById('messagesTableBody').addEventListener('click', e => {
+        if (e.target.classList.contains('btnDelete')) {
+            const id = e.target.getAttribute('data-id');
+            deleteMessage(id);
+        }
+    });
+</script>
+</body>
+</html>
+

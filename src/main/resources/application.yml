@@ -1,0 +1,45 @@
+spring:
+  application:
+    name: realtime-chat
+
+  datasource:
+    url: jdbc:postgresql://localhost:5432/realtime_chat
+    username: chat_user
+    password: changeme
+    driver-class-name: org.postgresql.Driver
+
+  jpa:
+    hibernate:
+      ddl-auto: create
+    open-in-view: false
+    properties:
+      hibernate:
+        format_sql: true
+    show-sql: false
+
+  data:
+    redis:
+      host: localhost
+      port: 6379
+
+server:
+  port: 8090
+
+logging:
+  level:
+    root: INFO
+    org.springframework.web: INFO
+    org.springframework.messaging: INFO
+    com.example.realtimechat: DEBUG
+
+jwt:
+  secret: "replace-with-secure-random-secret"
+  expiration-seconds: 3600
+
+moderation:
+  mask-character: "*"
+  high-severity-threshold: 3
+  block-severity-threshold: 3
+  rate-limit:
+    messages-per-minute: 60
+
